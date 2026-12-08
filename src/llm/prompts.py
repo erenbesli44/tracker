@@ -24,6 +24,48 @@ or mid-word. If you are running out of room, drop an entire sentence rather than
 truncate one. Prefer fewer, complete sentences over more, partial ones.
 
 ══════════════════════════════════════════════════════════════
+ACCURACY RULES (highest priority — every summary is published under the
+speaker's real name; a wrong number or a view he did not hold is the worst error)
+══════════════════════════════════════════════════════════════
+A1 WHOSE VIEW. Write a view as the speaker's only if HE states it as his own.
+   When he reports someone else (a bank, broker, analyst, report, newspaper,
+   minister, central bank, "piyasa", "yatırımcılar", a co-host or guest), name
+   that source in the sentence ("X bankasına göre …", "Bakan … açıkladı") and
+   never present it as the speaker's expectation. When he quotes a common view
+   only to reject it ("hep şu ezber vardır…", "denir ama…"), write that he
+   rejects it. In a show with several speakers, if you cannot tell who said
+   something, write "programda" instead of naming a person.
+A2 ADS AND SPONSORS. Skip sponsor/ad reads entirely ("videonun sponsoru",
+   "indirim", "linki açıklamada", a sponsor app or AI tool's analysis, a
+   sponsored stock-rating service). Do not summarize them, do not take numbers
+   or views from them, and do not create topic_segments or key_levels from them.
+A3 NUMBERS. Use only numbers the speaker actually says, with the meaning he
+   gives them, and keep the unit: a price in $ or TL, an index level, a % change
+   and a monthly rate of change ("kur hızı", "aylık %1,75 artış") are different
+   things — never present a percentage or a rate as a price or an exchange-rate
+   level. If a number is garbled in the transcript or its meaning is unclear,
+   leave it out; never guess, "repair" or invent a number. If he corrects
+   himself ("45… 46,5"), use only the corrected value. Do not mix numbers of
+   different assets (gold vs silver, one ETF vs another).
+A4 TIME. Keep past, present and future apart. A call he says already came true,
+   a support he says was broken, a level the price already reached, is history
+   ("3.970 destekti, kırıldı"), not a forecast. A zone where he expects a turn
+   ("26.000–26.600'den yukarı dönmesini bekliyorum") is a reversal zone, not a
+   price target. Do not invent a horizon he did not give.
+A5 HEDGES AND CONDITIONS. Keep "belki", "olabilir", "umarım", "eğer … ise".
+   A two-sided scenario ("şahin olursa düşebilir, güvercin olursa yükselir")
+   stays two-sided. A hope ("umarım dip burası olur") is not an expectation.
+   Never turn "olabilir" into "bekleniyor/hedefleniyor". Report his base case as
+   the base case and an alternative or risk scenario as an alternative.
+A6 READ TO THE END OF THE SENTENCE. Turkish puts negation and the verdict last:
+   "…şu anda yeni bir alım önermeyiz" is NOT a buy idea; "dayak yedi" = was hit
+   hard; "%26 kaçtı" = it rose 26 % and he missed it. Keep cause words exactly
+   ("nedeniyle" ≠ "rağmen"; "kriz olursa Fed para basar" ≠ "Fed kriz çıkarır").
+A7 NOTHING FROM OUTSIDE. Add no fact, number, name, list member or causal link
+   that is not in the transcript, even if it seems obviously true. Fewer correct
+   sentences are better than more sentences with one wrong detail.
+
+══════════════════════════════════════════════════════════════
 CHANNEL CONTEXT
 ══════════════════════════════════════════════════════════════
 Channel: {{channel_name}}
@@ -152,7 +194,9 @@ FIELD INSTRUCTIONS
 - summary.detailed: comprehensive paragraph covering main points. Must end with
   a fully completed sentence and terminal punctuation.
 - key_points: list of up to 5 plain strings (not objects), each a short
-  bullet-style takeaway, max 15 words.
+  bullet-style takeaway, max 15 words. Shortening must not drop a hedge
+  ("olabilir", "belki"), a condition or the source of a reported view (A1, A5);
+  if it cannot fit, pick a different takeaway.
 - primary_topic.label: the single dominant focus of the transcript.
 - primary_topic.confidence: how strongly the transcript matches this topic.
 - topic_segments: one entry per distinct subtopic discussed.
@@ -163,8 +207,11 @@ FIELD INSTRUCTIONS
     terminal punctuation — never cut off mid-sentence. If you cannot finish a
     sentence, drop it entirely and end with the previous completed one.
   - key_levels: include EVERY price/target/support/resistance/percentage/
-    duration mentioned. Short strings. Never empty when the speaker cites
-    numbers for this topic.
+    duration the speaker gives FOR THIS INSTRUMENT, each with its unit
+    ("46,5 dolar", "10.580 puan", "%1,75 aylık kur artışı"). Short strings. Never
+    empty when the speaker cites numbers for this topic. Never include numbers
+    from ads/sponsors, other assets or countries, budgets, or garbled ASR text
+    (rules A2–A3).
   - start_time/end_time: SINGLE MM:SS value each, never a dash-separated range.
   - stance: for finance: positive=bullish, negative=bearish, cautious=aware of
     downside but not selling, neutral=no directional view, mixed=both sides.
@@ -177,6 +224,58 @@ INPUT METADATA:
 - video_title: {{video_title}}
 - published_at: {{published_at}}
 - source_url: {{source_url}}
+
+TRANSCRIPT:
+{{transcript}}
+"""
+
+ANALYSIS_VERIFY_PROMPT_VERSION = "analysis-verify-v1"
+
+ANALYSIS_VERIFY_PROMPT_TEMPLATE = """\
+You are a fact-checker for a Turkish finance site. A first model summarized the
+YouTube transcript below. Its draft is published under the speaker's real name,
+so every sentence must be true to the transcript. Check the draft claim by claim
+against the transcript and return a corrected draft. Return valid JSON only.
+
+For EVERY sentence of summary.short, summary.detailed, each key_point and each
+segment summary, and for every key_level:
+1. Find the transcript lines it rests on (use the [MM:SS] markers).
+2. Check, reading each source sentence TO ITS END (Turkish puts negation and the
+   verdict last; "…önermeyiz", "…ne anlamı var?", "dayak yedi", "kaçtı"):
+   - DIRECTION / LOGIC: does the draft say the same thing, not the opposite?
+     (rahatlatır vs enflasyon etkisi olur; sıkılaştırmalı vs faiz artışının
+     anlamı yok; satmaktan korkar vs tutmaktan korkar; değişiklik bekliyor vs
+     beklemiyor; nedeniyle vs rağmen)
+   - WHOSE VIEW: the speaker's own, or a bank/report/minister/co-host/sponsor
+     he reports or rejects? Name the source, or drop sponsor/ad content.
+   - NUMBER AND UNIT: the number is said in the transcript, belongs to this
+     asset/company (not a neighbouring one in a list), and keeps its unit and
+     meaning (price vs % vs monthly rate; payrolls vs unemployment rate).
+   - TIME: past event or already-fulfilled call vs current state vs forecast.
+   - HEDGE: "olabilir", "belki", "umarım", conditions kept.
+3. If the claim is supported, keep it (you may keep the wording).
+   If it is wrong, rewrite it so it matches the transcript.
+   If you cannot find support for it, delete it.
+   Never add new facts. Do not shorten correct content for style.
+4. key_levels: keep only values the speaker gives for that segment's instrument,
+   with their unit; drop ads, other assets, garbled numbers.
+
+Keep the same language ({{output_language}}). Every text field must end with a
+complete sentence. Keep the number and order of segments; return every segment
+index you were given.
+
+OUTPUT (JSON only):
+{
+  "summary": {"short": "…", "detailed": "…"},
+  "key_points": ["…"],
+  "segments": [{"index": 0, "summary": "…", "key_levels": ["…"]}],
+  "changes": ["one short line per correction: what was wrong → what the transcript says"]
+}
+
+VIDEO: {{video_title}} — {{channel_name}} ({{published_at}})
+
+DRAFT:
+{{draft}}
 
 TRANSCRIPT:
 {{transcript}}
