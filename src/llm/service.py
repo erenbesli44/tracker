@@ -14,6 +14,7 @@ from src.config import settings
 logger = logging.getLogger(__name__)
 from src.llm.prompts import (
     ANALYSIS_PROMPT_TEMPLATE,
+    ANALYSIS_VERIFY_PROMPT_TEMPLATE,
     CLASSIFICATION_PROMPT_TEMPLATE,
     ECONOMIC_THESIS_PROMPT_TEMPLATE,
     MARKET_INFERENCE_AGENDA_RULES,
@@ -44,6 +45,7 @@ _RETRYABLE_ERROR_PHRASES = (
 _EFFORT_LEVELS = frozenset({"low", "medium", "high", "xhigh", "max"})
 _EFFORT_SETTING_BY_PURPOSE = {
     "analysis": "MINIMAX_EFFORT_ANALYSIS",
+    "analysis_verify": "MINIMAX_EFFORT_ANALYSIS_VERIFY",
     "outlook": "MINIMAX_EFFORT_OUTLOOK",
     "quote_clean": "MINIMAX_EFFORT_QUOTE_CLEAN",
     "participants": "MINIMAX_EFFORT_PARTICIPANTS",
@@ -499,6 +501,17 @@ def generate_analysis_json(
         payload = _call_llm_json(prompt, purpose="analysis")
         key_points = payload.get("key_points")
         if isinstance(key_points, list) and key_points:
+            if settings.ANALYSIS_VERIFY_ENABLED:
+                payload = verify_analysis_payload(
+                    payload,
+                    transcript=transcript,
+                    video_title=video_title,
+                    channel_name=channel_name,
+                    published_at=published_at,
+                    output_language=(
+                        output_language or settings.LLM_DEFAULT_OUTPUT_LANGUAGE or "tr"
+                    ),
+                )
             return payload
         if attempt < _CONTENT_MAX_ATTEMPTS:
             logger.warning(
@@ -507,6 +520,102 @@ def generate_analysis_json(
                 _CONTENT_MAX_ATTEMPTS,
             )
     return payload
+
+
+def _verify_draft(payload: dict[str, Any]) -> dict[str, Any]:
+    summary = payload.get("summary") if isinstance(payload.get("summary"), dict) else {}
+    segments = payload.get("topic_segments")
+    if not isinstance(segments, list):
+        segments = []
+    return {
+        "summary": {"short": summary.get("short", ""), "detailed": summary.get("detailed", "")},
+        "key_points": payload.get("key_points") or [],
+        "segments": [
+            {
+                "index": i,
+                "subtopic": seg.get("subtopic", ""),
+                "summary": seg.get("summary", ""),
+                "key_levels": seg.get("key_levels") or [],
+            }
+            for i, seg in enumerate(segments)
+            if isinstance(seg, dict)
+        ],
+    }
+
+
+def _merge_verified(payload: dict[str, Any], verified: dict[str, Any]) -> dict[str, Any]:
+    """Copy checked text fields over the draft; missing or malformed fields keep the draft."""
+    merged = dict(payload)
+    summary = verified.get("summary")
+    if isinstance(summary, dict):
+        draft = dict(payload.get("summary") or {})
+        for key in ("short", "detailed"):
+            value = summary.get(key)
+            if isinstance(value, str) and value.strip():
+                draft[key] = value.strip()
+        merged["summary"] = draft
+    key_points = verified.get("key_points")
+    if isinstance(key_points, list) and any(isinstance(k, str) and k.strip() for k in key_points):
+        merged["key_points"] = [k.strip() for k in key_points if isinstance(k, str) and k.strip()]
+    segments = payload.get("topic_segments")
+    checked = verified.get("segments")
+    if isinstance(segments, list) and isinstance(checked, list):
+        new_segments = [dict(seg) if isinstance(seg, dict) else seg for seg in segments]
+        for item in checked:
+            if not isinstance(item, dict):
+                continue
+            index = item.get("index")
+            if not isinstance(index, int) or not 0 <= index < len(new_segments):
+                continue
+            target = new_segments[index]
+            if not isinstance(target, dict):
+                continue
+            text = item.get("summary")
+            if isinstance(text, str) and text.strip():
+                target["summary"] = text.strip()
+            levels = item.get("key_levels")
+            if isinstance(levels, list):
+                target["key_levels"] = [str(v).strip() for v in levels if str(v).strip()]
+        merged["topic_segments"] = new_segments
+    return merged
+
+
+def verify_analysis_payload(
+    payload: dict[str, Any],
+    *,
+    transcript: str,
+    video_title: str,
+    channel_name: str,
+    published_at: str,
+    output_language: str,
+) -> dict[str, Any]:
+    """Second pass: check the draft claim by claim against the transcript.
+
+    On any failure the unverified draft is returned, so a verify outage never blocks ingestion.
+    """
+    prompt = _replace_placeholders(
+        ANALYSIS_VERIFY_PROMPT_TEMPLATE,
+        {
+            "video_title": video_title,
+            "channel_name": channel_name,
+            "published_at": published_at,
+            "output_language": output_language,
+            "draft": json.dumps(_verify_draft(payload), ensure_ascii=False, indent=1),
+            "transcript": transcript,
+        },
+    )
+    try:
+        verified = _call_llm_json(prompt, purpose="analysis_verify")
+    except LLMGenerationError:
+        logger.warning("Analysis verify pass failed; keeping the unverified draft", exc_info=True)
+        return payload
+    changes = verified.get("changes")
+    logger.info(
+        "Analysis verify pass: %d correction(s) for %s",
+        len(changes) if isinstance(changes, list) else 0,
+        video_title,
+    )
+    return _merge_verified(payload, verified)
 
 
 def generate_market_inference_json(

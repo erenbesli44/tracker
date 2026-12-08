@@ -42,6 +42,10 @@ class Settings(BaseSettings):
     MINIMAX_EFFORT_INFERENCE: str = "medium"
     MINIMAX_EFFORT_RESEARCH: str = "medium"
     MINIMAX_EFFORT_DEFAULT: str = "medium"  # legacy summary / classification / thesis prompts
+    # Second pass that checks the analysis draft claim by claim against the transcript
+    # (2026-12-08 audit: 35 errors in 9 videos; flipped logic survived prompt rules alone).
+    ANALYSIS_VERIFY_ENABLED: bool = True
+    MINIMAX_EFFORT_ANALYSIS_VERIFY: str = "high"
     YOUTUBE_PROXY_ENABLED: bool = False
     YOUTUBE_PROXY_MODE: str = "direct"  # direct | rotating
     YOUTUBE_PROXY_RETRIES: int = 3

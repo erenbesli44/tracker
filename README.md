@@ -42,6 +42,7 @@ at about a third of the cost and a quarter of the latency. The depth is set per 
 | Env | Default | Call |
 |---|---|---|
 | `MINIMAX_EFFORT_ANALYSIS` | `medium` | summary + topics of a new video (also `fill-missing-topics`) |
+| `MINIMAX_EFFORT_ANALYSIS_VERIFY` | `high` | second pass that fact-checks the analysis draft against the transcript (`ANALYSIS_VERIFY_ENABLED`, default on) |
 | `MINIMAX_EFFORT_OUTLOOK` | empty (= model default, max) | per-instrument view; lower it only after `scripts/eval_outlook_prompts.py` shows no precision loss on ≥ 50 labelled views |
 | `MINIMAX_EFFORT_QUOTE_CLEAN` | `medium` | readable quote |
 | `MINIMAX_EFFORT_PARTICIPANTS` | `medium` | multi-guest participants |
